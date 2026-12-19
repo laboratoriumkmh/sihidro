@@ -47,6 +47,20 @@
   #petunjuk b { color: #0B5E7E; }
   #petunjuk button { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 22px; color: #678; }
   .judul { font-weight: 700; font-size: 18px; }
+  /* lembar Bagikan / Simpan / Buka (dipanggil aplikasi di dalam bingkai) */
+  #lembar { position: fixed; inset: 0; z-index: 10; background: #031c28cc; display: none; align-items: flex-end; justify-content: center; }
+  #lembar.buka { display: flex; }
+  #lembar .kartu { width: 100%; max-width: 520px; max-height: calc(100% - 40px); overflow: auto; box-sizing: border-box; background: #fff; color: #10303f;
+    border-radius: 20px 20px 0 0; padding: 20px 18px calc(18px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 12px; }
+  #lembar h2 { margin: 0; font-size: 18px; color: #063F57; }
+  #lembar p { margin: 0; font-size: 14px; line-height: 1.45; color: #3d5866; }
+  #lembar img { width: 100%; max-height: 46vh; object-fit: contain; border-radius: 12px; background: #eef4f7; -webkit-touch-callout: default; }
+  #lembar .tbl { display: block; text-align: center; text-decoration: none; font: inherit; font-weight: 700; font-size: 16px; border: 0; border-radius: 12px; padding: 14px; cursor: pointer; }
+  #lembar .utama { background: #25D366; color: #fff; }
+  #lembar .utama.biru { background: #0B5E7E; }
+  #lembar .kedua { background: #eef4f7; color: #0B5E7E; }
+  #lembar .tutup { background: none; color: #678; font-weight: 600; padding: 8px; }
+  #lembar [hidden] { display: none !important; }
   .kecil { font-size: 13px; opacity: .8; max-width: 320px; }
 </style>
 </head>
@@ -69,6 +83,17 @@
   <button type="button" onclick="buka()">Coba lagi</button>
 </div>
 
+<div id="lembar" role="dialog" aria-modal="true">
+  <div class="kartu">
+    <h2 id="lbJudul"></h2>
+    <img id="lbGambar" alt="" hidden>
+    <p id="lbTeks"></p>
+    <button type="button" class="tbl utama" id="lbAksi"></button>
+    <a class="tbl kedua" id="lbLink" target="_blank" rel="noopener" hidden></a>
+    <button type="button" class="tbl tutup" id="lbTutup">Tutup</button>
+  </div>
+</div>
+
 <div id="petunjuk">
   <button type="button" aria-label="Tutup" onclick="tutupPetunjuk()">×</button>
   Pasang sebagai aplikasi: ketuk <b>Bagikan</b> <span aria-hidden="true">⬆️</span> di bawah layar, lalu pilih
@@ -79,6 +104,8 @@
   // URL aplikasi web Apps Script (Terapkan -> Kelola deployment -> URL aplikasi web)
   const URL_APLIKASI = 'https://script.google.com/macros/s/AKfycby1BOcgCRxvW_qGy7K6QThPOzKlRAlPSQK1bPcWR_s8prdfgMrECgOBcdmZqqNwxkYI/exec';
 
+  // uji lokal: http://localhost:.../?app=<url aplikasi uji>
+  const UJI = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).get('app');
   const bingkai = document.getElementById('bingkai');
   const muat = document.getElementById('muat');
   const luring = document.getElementById('luring');
@@ -87,7 +114,7 @@
     if (!navigator.onLine){ luring.style.display = 'flex'; muat.style.display = 'none'; return; }
     luring.style.display = 'none'; muat.style.display = 'flex';
     // ?page=dashboard dll. diteruskan ke aplikasi
-    bingkai.src = URL_APLIKASI + location.search;
+    bingkai.src = UJI || (URL_APLIKASI + location.search);
   }
   // Apps Script memuat isinya dua tahap (halaman Google, lalu bingkai aplikasi): layar muat ditahan sebentar setelah 'load'
   bingkai.addEventListener('load', () => { if (bingkai.src) setTimeout(() => { muat.style.display = 'none'; }, 2500); });
@@ -99,6 +126,79 @@
   const terpasang = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   function tutupPetunjuk(){ document.getElementById('petunjuk').style.display = 'none'; try { localStorage.setItem('kmhPetunjuk', '1'); } catch(e){} }
   try { if (iOS && !terpasang && !localStorage.getItem('kmhPetunjuk')) setTimeout(() => { document.getElementById('petunjuk').style.display = 'block'; }, 2500); } catch(e){}
+
+  // ---------- jembatan dengan aplikasi di dalam bingkai (lihat _alat-build/online_pwa.js) ----------
+  // Safari iPhone tidak mengizinkan Bagikan berkas dari bingkai, dan unduhan/tautan dari bingkai membuat layar putih.
+  // Aplikasi mengirim permintaannya ke sini; tombol di lembar ini ditekan pengguna sendiri, jadi Bagikan diizinkan.
+  const asalSah = o => /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.googleusercontent\.com$/.test(o) || (UJI && o === new URL(UJI).origin);
+  const lb = {el: document.getElementById('lembar'), judul: document.getElementById('lbJudul'), gambar: document.getElementById('lbGambar'),
+    teks: document.getElementById('lbTeks'), aksi: document.getElementById('lbAksi'), link: document.getElementById('lbLink')};
+  let urlGambar = null;
+  function tutupLembar(){ lb.el.classList.remove('buka'); if (urlGambar){ URL.revokeObjectURL(urlGambar); urlGambar = null; } lb.aksi.onclick = null; }
+  document.getElementById('lbTutup').onclick = tutupLembar;
+  function bukaLembar({judul, teks, berkas, tombol, biru, link, teksLink, aksi}){
+    tutupLembar();
+    lb.judul.textContent = judul; lb.teks.textContent = teks || '';
+    if (berkas && /^image\//.test(berkas.type)){ urlGambar = URL.createObjectURL(berkas); lb.gambar.src = urlGambar; lb.gambar.hidden = false; }
+    else lb.gambar.hidden = true;
+    lb.aksi.hidden = !tombol; lb.aksi.textContent = tombol || ''; lb.aksi.classList.toggle('biru', !!biru);
+    lb.aksi.onclick = aksi || null;
+    lb.link.hidden = !link; if (link){ lb.link.href = link; lb.link.textContent = teksLink; }
+    lb.el.classList.add('buka');
+  }
+  const bisaBagiBerkas = f => !!(f && navigator.canShare && navigator.canShare({files: [f]}));
+  async function salin(t){ try { if (t) await navigator.clipboard.writeText(t); return true; } catch(e){ return false; } }
+
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || typeof d !== 'object' || !d.kmh || !asalSah(e.origin)) return;
+    if (d.kmh === 'halo'){ e.source.postMessage({kmh: 'pwa'}, e.origin); return; }
+    if (d.kmh !== 'aksi') return;
+    const f = d.berkas instanceof Blob ? d.berkas : null;
+    if (d.jenis === 'bagikan'){
+      const teks = String(d.teks || '');
+      const wa = teks ? 'https://wa.me/?text=' + encodeURIComponent(teks) : '';
+      if (f){
+        bukaLembar({
+          judul: 'Kirim laporan ke WhatsApp',
+          teks: bisaBagiBerkas(f)
+            ? 'Tekan tombol hijau, lalu pilih WhatsApp. Teks laporan ikut disalin – bila tidak muncul di WhatsApp, tekan lama kolom pesan lalu Tempel. Bisa juga tekan lama foto untuk menyimpannya.'
+            : 'Tekan lama foto lalu pilih Simpan ke Foto, kemudian buka WhatsApp dan lampirkan foto itu. Teks laporan disalin saat tombol ditekan.',
+          berkas: f,
+          tombol: bisaBagiBerkas(f) ? 'Bagikan foto + teks' : (wa ? 'Salin teks & buka WhatsApp' : ''),
+          aksi: async () => {
+            await salin(teks);
+            if (bisaBagiBerkas(f)){
+              try { await navigator.share(teks ? {files: [f], text: teks} : {files: [f]}); tutupLembar(); }
+              catch(err){ if (err.name !== 'AbortError') alert('Tidak dapat membagikan: ' + err.message); }
+            } else if (wa) location.href = wa;
+          },
+          link: bisaBagiBerkas(f) && wa ? wa : '', teksLink: 'Kirim teks saja ke WhatsApp'
+        });
+      } else {
+        bukaLembar({judul: 'Kirim ke WhatsApp', teks: teks.length > 300 ? teks.slice(0, 300) + '…' : teks,
+          tombol: navigator.share ? 'Bagikan' : 'Buka WhatsApp',
+          aksi: async () => {
+            await salin(teks);
+            if (navigator.share){ try { await navigator.share({text: teks}); tutupLembar(); } catch(err){ if (err.name !== 'AbortError') location.href = wa; } }
+            else location.href = wa;
+          }});
+      }
+    } else if (d.jenis === 'simpan' && f){
+      bukaLembar({
+        judul: 'Simpan file', berkas: f,
+        teks: f.name + (bisaBagiBerkas(f) ? ' – tekan tombol, lalu pilih "Simpan ke File" (iPhone) atau aplikasi tujuan.' : ''),
+        tombol: bisaBagiBerkas(f) ? 'Simpan / bagikan file' : 'Unduh file', biru: true,
+        aksi: async () => {
+          if (bisaBagiBerkas(f)){ try { await navigator.share({files: [f]}); tutupLembar(); } catch(err){ if (err.name !== 'AbortError') alert('Gagal: ' + err.message); } }
+          else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); tutupLembar(); }
+        }});
+    } else if (d.jenis === 'buka' && /^https?:\/\//.test(String(d.url || ''))){
+      let host = ''; try { host = new URL(d.url).hostname; } catch(err){}
+      bukaLembar({judul: 'Buka di luar aplikasi', teks: host, link: d.url, teksLink: 'Buka ' + host});
+      lb.link.onclick = () => setTimeout(tutupLembar, 300);
+    }
+  });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
