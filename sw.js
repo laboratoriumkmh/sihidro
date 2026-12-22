@@ -1,6 +1,6 @@
 // Service worker kecil: menyimpan "pintu masuk" (halaman ini + ikon) agar aplikasi tetap terbuka
 // dan menampilkan pesan "tidak ada koneksi" saat luring. Isi aplikasi (Apps Script) selalu diambil dari internet.
-const CACHE = 'kmh-pintu-v3';
+const CACHE = 'kmh-pintu-v4';
 const BERKAS = ['./', 'index.html', 'manifest.webmanifest', 'apple-touch-icon.png', 'favicon.png', 'ikon-192.png', 'ikon-512.png'];
 
 self.addEventListener('install', e => {
